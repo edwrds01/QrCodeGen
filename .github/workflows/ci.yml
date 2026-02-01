@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-python:
+    name: Lint Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install linters
+        run: pip install ruff mypy
+
+      - name: Run ruff
+        run: ruff check scripts/python/
+
+      - name: Run mypy
+        run: mypy scripts/python/ --ignore-missing-imports
+
+  lint-bash:
+    name: Lint Bash
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run ShellCheck
+        uses: ludeeus/action-shellcheck@master
+        with:
+          scandir: './scripts/bash'
+
+  lint-powershell:
+    name: Lint PowerShell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
+          $results = Invoke-ScriptAnalyzer -Path scripts/powershell/ -Recurse -Settings PSGallery
+          $results | Format-Table -AutoSize
+          if ($results.Count -gt 0) {
+            Write-Warning "PSScriptAnalyzer found $($results.Count) issues"
+          }
+
+  test-python:
+    name: Test Python (${{ matrix.os }})
+    needs: lint-python
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ['3.8', '3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Test help command
+        run: python scripts/python/qrcodegen.py --help
+
+      - name: Test version command
+        run: python scripts/python/qrcodegen.py --version
+
+  test-bash:
+    name: Test Bash (${{ matrix.os }})
+    needs: lint-bash
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make executable
+        run: chmod +x scripts/bash/qrcodegen.sh
+
+      - name: Test help command
+        run: ./scripts/bash/qrcodegen.sh --help
+
+      - name: Test version command
+        run: ./scripts/bash/qrcodegen.sh --version
+
+  test-powershell:
+    name: Test PowerShell (${{ matrix.os }})
+    needs: lint-powershell
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test help
+        shell: pwsh
+        run: Get-Help ./scripts/powershell/QrCodeGen.ps1 -Full
